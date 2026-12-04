@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Fast gate that Claude Code runs before a session can finish: `make check`
+# (ruff, pytest, and the dogfood run: the known-bad fixture must exit 1, the
+# fixed one 0), the same steps as CI. Installs `.[dev]` into .venv the way CI
+# does with pip. The full check before a PR is the same `make check`.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[ -x .venv/bin/python ] || uv venv --quiet .venv
+uv pip install --quiet --python .venv/bin/python -e ".[dev]"
+export PATH="$PWD/.venv/bin:$PATH"
+make check
