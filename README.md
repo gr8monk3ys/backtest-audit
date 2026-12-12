@@ -7,6 +7,8 @@ the number it produced doesn't mean what you think it means. `backtest-audit`
 reads a trade log — from any framework — and checks it for the specific
 defects that silently inflate results.
 
+Made by [Lorenzo Scaturchio](https://lscaturchio.xyz).
+
 ```console
 $ btaudit results.json
 
