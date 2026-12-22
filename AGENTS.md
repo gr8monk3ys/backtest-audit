@@ -12,7 +12,11 @@ them every time, not only when one happens to trigger:
   for the PR body. Prefer them over overlapping skills from other plugins.
 - **Ponytail** is always on: the simplest code that works, no unrequested
   abstractions or dependencies. Run `ponytail-review` on the diff before
-  opening a PR and cut what the task didn't need.
+  opening a PR and cut what the task didn't need. Simplest correct fix at the
+  root cause, not the smallest diff.
+- **Corrections become checks:** a mistake corrected twice becomes a lint,
+  type or test whose error names the fix; delete the prose once it lands.
+  `scripts/agent_ratchet.py` fails any new suppression or uncited TODO.
 - **Plan first:** anything bigger than a quick fix starts as a one-page plan
   in `docs/plans/` (skill `plan-first`), then a fresh context builds from it.
 - **Prove it:** a failing test first, `./scripts/verify` green, and the change
@@ -43,7 +47,3 @@ The five canonical roles, label string equal to role name. See `docs/agents/tria
 ### Domain docs
 
 Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
-
-## Checks
-
-`make check` runs ruff, pytest and the dogfood run (the known-bad fixture must exit 1, the fixed one 0). Needs `pip install -e ".[dev]"`. The pre-commit hook (`pre-commit install`) runs ruff on staged files.

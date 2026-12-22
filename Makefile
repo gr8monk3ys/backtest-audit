@@ -1,6 +1,6 @@
-.PHONY: check lint test dogfood
+.PHONY: check lint test dogfood ratchet
 
-check: lint test dogfood
+check: lint test dogfood ratchet
 
 lint:
 	ruff check .
@@ -13,3 +13,6 @@ dogfood:
 	@btaudit tests/fixtures/etf_prefix_2020-2024.json --no-color >/dev/null; \
 	  test $$? -eq 1 || { echo "known-bad artifact was not rejected"; exit 1; }
 	btaudit tests/fixtures/etf_current_2020-2024.json --no-color >/dev/null
+
+ratchet:
+	python3 scripts/agent_ratchet.py
