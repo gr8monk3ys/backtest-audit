@@ -1,11 +1,9 @@
 # backtest-audit
 
-**Your backtest is probably lying to you. This finds out how.**
+Checks a backtest's trade log for defects that inflate its results, such as
+uncovered shorts, missing costs and exits that never ran.
 
-Most backtesting tools help you *build* a backtest. None of them tell you when
-the number it produced doesn't mean what you think it means. `backtest-audit`
-reads a trade log — from any framework — and checks it for the specific
-defects that silently inflate results.
+It reads JSON or CSV from any framework that can export its trades.
 
 Made by [Lorenzo Scaturchio](https://lscaturchio.xyz).
 
@@ -112,9 +110,8 @@ silent skip reads as approval.
 
 ## Why trust these checks
 
-They were derived from real failures, not imagined ones. Every one of them
-was found the hard way in a live strategy repo, where each defect had been
-quietly flattering the results for months:
+They come from defects found in a real strategy repo, where they had been
+inflating the results:
 
 - A position lookup that always returned `None` (an operator-precedence bug),
   so the strategy re-entered names it already held and could never exit them.
@@ -126,8 +123,7 @@ quietly flattering the results for months:
   "strategy" backtest was really buy-and-hold with extra steps.
 
 Correcting those four turned a headline of *+53% and a −7% max drawdown* into
-*+16% against a benchmark's +95%*. The strategy hadn't changed. Only the
-honesty of the measurement had.
+*+16% against a benchmark's +95%*, with the strategy unchanged.
 
 `backtest-audit` finds two of those four automatically from the trade log
 alone, and flags a third as unjudged when the artifact doesn't report enough
