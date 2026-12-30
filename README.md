@@ -1,58 +1,76 @@
 # backtest-audit
 
-Checks a backtest's trade log for defects that inflate its results, such as
-uncovered shorts, missing costs and exits that never ran.
+Checks a backtest's trade log for defects that inflate its results: uncovered
+shorts, missing costs, exits that never ran.
 
-It reads JSON or CSV from any framework that can export its trades.
+![btaudit reading a real trade log: position awareness and short accounting fail, two checks are marked unjudged, and the verdict is NOT TRUSTWORTHY](docs/audit-run.png)
 
-Made by [Lorenzo Scaturchio](https://lscaturchio.xyz).
+The run above is a real one. It claimed +53% with a 7% max drawdown. After the
+bugs behind it were fixed, the same strategy made +16% while SPY made +95%.
 
-```console
-$ btaudit results.json
-
-  ✓ Trade log sanity           38 fills, all well-formed and in order
-  ✗ Position awareness         18 of 38 fills (47%) added to a position the run
-                               already held, across only 4 genuine entries
-  ✓ Exit reachability          5 of 7 exits were strategy decisions
-  ✗ Short accounting           3 short position(s) are never covered: EFA, IWM, SPY
-  ? Exposure comparability     not enough information to judge — the artifact
-                               reports no average gross exposure
-  ✓ Cost realism               fills show price dispersion or explicit fees —
-                               costs appear modelled
-  ? P&L reconciliation         not enough information to judge — the artifact
-                               carries no equity curve
-  ! Statistical significance   7 round trips is below the 50-trade bar
-
-  VERDICT: NOT TRUSTWORTHY  (2 blocking, 1 warning, 2 unjudged)
-```
-
-(Abridged: the real output also prints an explanation and a remedy under each
+(Summary lines only. The full output adds an explanation and a remedy under each
 finding.)
 
-Exit code is `1` when anything blocking is found, so it drops straight into CI.
-An empty trade log also exits `1`: no check can run on it, so it is not a pass.
-A file that cannot be read or parsed exits `2`, never `1`.
-
-## Install
-
-Not on PyPI yet — the name `backtest-audit` there belongs to an unrelated
-project. Install from this repository:
+## Quick start
 
 ```bash
 pip install git+https://github.com/gr8monk3ys/backtest-audit
+btaudit results.json
 ```
 
-## Use
+Python 3.10 or newer, no dependencies. It is not on PyPI; the package of that
+name there is an unrelated project.
 
-```bash
-btaudit results.json                 # JSON from your backtester
-btaudit trades.csv                   # or a plain CSV trade log
-btaudit results.json --html out.html # shareable offline report
-btaudit results.json --json          # machine-readable, for CI
-btaudit results.json --strict        # warnings fail too
-```
+It reads JSON or CSV from any framework that can export its fills. The minimum
+is a symbol, side, quantity, price and timestamp. Column names are matched
+loosely, so `Fill Price`, `fill_price` and `avg.price` all work.
 
-### In CI
+| Exit code | Meaning |
+|---|---|
+| `0` | Nothing blocking |
+| `1` | A blocking finding, or an empty log that no check could judge |
+| `2` | The file could not be read or parsed |
+
+`--strict` makes warnings fail too. `--json` prints findings for a machine.
+`--html out.html` writes a one-file report you can send to someone:
+
+![The HTML report for the same run, with a red verdict and one card per check, each failing card saying what is wrong and what to do](docs/audit-report.webp)
+
+## What it checks
+
+| Check | Catches |
+|---|---|
+| **Trade log sanity** | Fills at a price of zero or less (or not a number), zero-quantity fills, exact duplicate fills, timestamps out of order. |
+| **Position awareness** | Fills that add to a position the run already held. Usually the strategy cannot see its own book, so its size and exposure are accidental. |
+| **Exit reachability** | Exits that only happen on the last bar. The harness closed everything at the end, so the exit rule never ran and the backtest measured buy-and-hold. |
+| **Short accounting** | Shorts opened and never covered. If the engine credits the sale and books no liability, that cash is invented. |
+| **Exposure comparability** | A partly deployed book compared to a fully invested benchmark. A shallow drawdown is usually idle cash. |
+| **Cost realism** | Same-day round trips at an identical price with no fees. |
+| **P&L reconciliation** | An equity curve that climbs far more than the closed trades realise. |
+| **Statistical significance** | A Sharpe or win rate quoted on fewer than 50 round trips. |
+
+A check with too little to go on is reported as **unjudged**, never as a pass.
+A silent skip reads as approval.
+
+## Where the checks come from
+
+Four defects in one real
+[strategy repo](https://github.com/gr8monk3ys/trading-bot), all of them
+flattering:
+
+- A position lookup that always returned `None`, so the strategy bought names it
+  already held and could never exit them.
+- Naked shorts that booked no liability, inventing about $83k of cash.
+- Sizing off *remaining cash*, which left the book about 25% deployed while it
+  was compared to a benchmark that was 100% invested.
+- Exit logic in a method the engine never called.
+
+This tool finds two of the four from the trade log alone, and marks a third
+unjudged when the file does not report exposure. The before and after files are
+both in [`tests/fixtures`](tests/fixtures), and the build fails unless the first
+is rejected and the second passes.
+
+## In CI
 
 ```yaml
 - uses: gr8monk3ys/backtest-audit@v1
@@ -62,90 +80,52 @@ btaudit results.json --strict        # warnings fail too
     html: audit.html      # optional: report to upload as an artifact
 ```
 
-The run summary gets the full report, and the build fails on anything
-blocking.
+The report goes into the run summary, and the build fails on anything blocking.
 
-### As a library
+## As a library
 
 ```python
 from backtest_audit import audit_file
 
-result = audit_file("results.json")
-if not result.trustworthy:
-    for f in result.blocking:
-        print(f.title, "—", f.summary)
+result = audit_file("tests/fixtures/etf_prefix_2020-2024.json")
+for f in result.blocking:
+    print(f.title, "-", f.summary)
 ```
 
-## Input
+```text
+Position awareness - 18 of 38 fills (47%) added to a position the run already held, across only 4 genuine entries
+Short accounting - 3 short position(s) are never covered: EFA, IWM, SPY
+```
 
-Anything with a trade log. Verified end to end against genuine
-[backtrader](https://github.com/mementum/backtrader) output — its own column
-names, no reshaping — and that export is committed as a regression fixture so
-the claim can't quietly rot.
+<details>
+<summary>Input format in full</summary>
 
-JSON (`{"trades": [...]}` or a bare list) or CSV.
-Column names are matched loosely, so `Fill Price`, `fill_price` and `avg.price`
-all work, as do `BUY`/`long`/`1` for sides. The minimum is symbol, side,
-quantity, price, and a timestamp.
+- JSON is either `{"trades": [...]}` or a bare list. `fills`, `orders` and
+  `transactions` also work as the key.
+- Sides can be `BUY`, `long`, `1` and the like. A signed quantity is read as a
+  size; the side column decides direction.
+- `exposure.avg_gross_exposure` enables the exposure check.
+- `fees` sharpens the cost check.
+- `equity_curve` plus a `pnl` on each trade enables the P&L reconciliation.
+- A [backtrader](https://github.com/mementum/backtrader) export with its own
+  column names loads as is. One is committed as a regression fixture.
 
-Optional fields unlock extra checks: `exposure.avg_gross_exposure` enables the
-exposure comparison, `fees` sharpens the cost check, and an `equity_curve`
-plus per-trade `pnl` enable the P&L reconciliation.
+</details>
 
-## What it checks, and why each one matters
+## What it cannot see
 
-| Check | Catches |
-|---|---|
-| **Trade log sanity** | Fills at a price of zero or less (or not a number), zero-quantity fills, exact duplicate fills that double count a position, and out-of-order timestamps. A signed quantity is read as a size; the side column decides direction. |
-| **Position awareness** | Fills that add to a position the run already held. Usually means the strategy can't see its own book — a position lookup returning nothing — so size and exposure are accidental. |
-| **Exit reachability** | Exits that only ever happen on the final bar — the date of the last fill in the log. If the harness liquidated everything at the end, the run measured buy-and-hold, and any trailing stop or exit rule was never executed. |
-| **Short accounting** | Shorts opened and never covered. If the engine credits sale proceeds without booking the borrow as a liability, that cash is invented — enough to turn a losing strategy into a spectacular one. |
-| **Exposure comparability** | A book that's only partly deployed compared against a fully invested benchmark. Shallow drawdown is usually idle cash, not risk control. |
-| **Cost realism** | Same-day round trips filling at an identical price with no fees. Frictions are what kill most high-turnover edges. |
-| **P&L reconciliation** | An equity curve that climbs far more than the closed trades realise — the headline resting on positions that were never closed. |
-| **Statistical significance** | Sharpe and win rate quoted on too few round trips to mean anything. |
-
-A check that can't be judged is reported as **unjudged**, never as a pass — a
-silent skip reads as approval.
-
-## Why trust these checks
-
-They come from defects found in a real strategy repo, where they had been
-inflating the results:
-
-- A position lookup that always returned `None` (an operator-precedence bug),
-  so the strategy re-entered names it already held and could never exit them.
-- Naked short sells that booked no liability, inventing about $83k of cash.
-- Sizing off *remaining cash*, which left the book ~25% deployed while being
-  compared to a 100%-invested benchmark — making a mediocre drawdown look
-  like exceptional risk control.
-- Exit logic that lived in a method the engine never called, so a five-year
-  "strategy" backtest was really buy-and-hold with extra steps.
-
-Correcting those four turned a headline of *+53% and a −7% max drawdown* into
-*+16% against a benchmark's +95%*, with the strategy unchanged.
-
-`backtest-audit` finds two of those four automatically from the trade log
-alone, and flags a third as unjudged when the artifact doesn't report enough
-to check it. The regression suite runs against the genuine before/after
-artifacts from that repo, so the checks are pinned to labelled ground truth
-rather than to fixtures that merely agree with the implementation.
-
-## What it does not do
-
-It audits the artifact, not your source code. It can't see look-ahead bias in
-your feature construction, survivorship bias in your universe, or parameters
-you fit on the test set. It tells you when the trade log is internally
-inconsistent with the story being told about it — which is where a
-surprising share of "profitable" strategies fall over.
+It audits the file, not your code. Look-ahead bias in a feature, survivorship
+bias in a universe and parameters fitted on the test set are all invisible to
+it. A pass means the log is consistent with itself. It does not mean the
+strategy works.
 
 ## Development
 
 ```bash
 pip install -e ".[dev]"
-pytest
+make check    # ruff, pytest, and the run against both real files
 ```
 
-## License
+## Licence
 
-MIT
+[MIT](LICENSE). Made by [Lorenzo Scaturchio](https://lscaturchio.xyz).
